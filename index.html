@@ -105,8 +105,9 @@ header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,va
 
 <script>
 const $ = s => document.querySelector(s);
-let BOOKS = [], PAGES = {}, saved = JSON.parse(localStorage.getItem('savedQuotes')||'[]');
-let lib = JSON.parse(localStorage.getItem('library')||'["aber-sarir"]');
+let BOOKS = [], SERVER_BOOKS = [], PAGES = {}, saved = JSON.parse(localStorage.getItem('savedQuotes')||'[]');
+
+const BUILTIN = [{"id": "aber-sarir", "title": "عابر سرير", "author": "أحلام مستغانمي", "pages": 320, "edition": "الطبعة الثانية، بيروت ٢٠٠٣", "genre": "رواية أدبية · سيرة ذاتية", "tags": ["أدب عربي", "سيرة متخيّلة", "منفى"], "cover": {"bg": "linear-gradient(150deg,#2f4858 0%,#4a6572 45%,#8a6a4a 100%)", "ink": "#f4ead8"}, "summary": "راوي جزائري من قسنطينة، مصوّر وكاتب عايش في باريس، بيتنقّل بين حاضره هناك وطفولته في القرية. أمه ماتت وهو بيتولّد، وجدّته ربّته، وقرية دخلها القتلة وهو صغير، وصورة خدت جايزة في فرنسا وقلبت حياته. في باريس بيلف بين فرانسواز اللي عايش معاها، وزيّان الرسّام صاحبه، وناصر اللي في المستشفى ومش عارف إن عنده سرطان، وكاتبة التقاها في معرض. الكتاب مفيهوش حبكة تقليدية، بيتقدّم بالذكريات والأسئلة أكتر من الأحداث.", "quotes": [{"page": 47, "text": "على فراشها الأرضيّ، بدأت مشواري في الحياة كعابر سرير ستتلقفه الأسرّة واحدًا بعد الآخر حتّى السرير الأخير."}, {"page": 35, "text": "الموت، كما الحبّ، فيه كثير من التفاصيل العبثيّة. كلاهما خدعة المصادفات المتقنة."}, {"page": 202, "text": "ليت صوتها يباع في الصيدليّات لأشتريه. إنّني أحتاج صوتها لأعيش."}, {"page": 188, "text": "كلّ رواية تضيف إلى عمر الآخرين ما تسرقه من عمر كاتبها."}, {"page": 303, "text": "الوطن وحده يملك حقّ إهانتك، وحقّ إسكاتك، وحقّ قتلك، وحقّ حبّك على طريقته بكلّ تشوّهاته العاطفيّة."}, {"page": 316, "text": "في حبٍّ كهذا لا تتعثّر بجثّة. أنت تتعثّر بمقبرة."}], "note": "لقارئ بيحب النثر العربي المشحون والسيرة الذاتية وأدب المنفى. مش مناسبة لو عايز حبكة سريعة أو نهاية مرتبة."}];let lib = JSON.parse(localStorage.getItem('library')||'["aber-sarir"]');
 let cur = null, curPage = 1;
 
 const store = (k,v)=>localStorage.setItem(k, JSON.stringify(v));
@@ -152,10 +153,13 @@ async function addPdfFile(file){
     note: pages? ('الملف اتضاف من موبايلك — '+pages+' صفحة. الكارت الكامل (الملخص والاقتباسات) بيتكتب بعدين.')
                 : 'الملف اتضاف من موبايلك. عدد الصفحات هيتقرا أول ما تفتحه.'};
   MY.push(book); store('myBooks', MY);
-  BOOKS = BOOKS.filter(b=>!b.mine).concat(MY);
-  $('#sub').textContent = `${BOOKS.length} رواية على الرف`;
-  toast('اتضافت: ' + name);
-  location.hash = '#/book/' + id;
+  mergeLibrary();
+  $('#sub').textContent = BOOKS.length===1 ? 'رواية واحدة على الرف' : `${BOOKS.length} روايات على الرف`;
+  // لو الملف طابق كارت موجود، بنفتح الكارت الكامل (الملخص والاقتباسات) مش نسخة تانية
+  const merged = BOOKS.find(x=>x.pdfId===id);
+  if (merged) toast('اتضاف على كارت: ' + merged.title);
+  else toast('اتضافت: ' + name);
+  location.hash = '#/book/' + (merged ? merged.id : id);
 }
 
 /* ---------------- قارئ الـPDF ---------------- */
@@ -169,7 +173,12 @@ async function renderPdfPage(bookId, p){
   }
   const doc = PDFDOC[bookId];
   const b = BOOKS.find(x=>x.id===bookId);
-  if (b && doc.numPages && b.pages !== doc.numPages) { b.pages = doc.numPages; store('myBooks', BOOKS.filter(x=>x.mine)); }
+  if (b && doc.numPages && b.pages !== doc.numPages) {
+    b.pages = doc.numPages;
+    const mid = b.pdfId || b.id;
+    const rec = MY.find(x=>x.id===mid);
+    if (rec) { rec.pages = doc.numPages; store('myBooks', MY); }
+  }
   if(p<1||p>doc.numPages) return null;
   const page = await doc.getPage(p);
   const view = page.getViewport({scale:2});
@@ -179,15 +188,74 @@ async function renderPdfPage(bookId, p){
   return c.toDataURL('image/jpeg',0.85);
 }
 
+/* ---------------- مطابقة العنوان: تطبيع عربي + تشابه ---------------- */
+function normAr(t){
+  return String(t||'')
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g,'')   // تشكيل
+    .replace(/[\u0622\u0623\u0625\u0627\u0671]/g,'ا')                    // همزات الألف
+    .replace(/\u0649/g,'ي').replace(/\u0626/g,'ي').replace(/\u0624/g,'و')
+    .replace(/\u0629/g,'ه').replace(/\u0640/g,'')                           // ة، تطويل
+    .replace(/[^\p{L}\p{N}]+/gu,' ')                                        // علامات ومسافات
+    .trim().replace(/\s+/g,' ').toLowerCase();
+}
+function sim(a,b){
+  if(!a||!b) return 0;
+  if(a===b) return 1;
+  const A=a.split(' '), B=b.split(' ');
+  const setB=new Set(B); const common=A.filter(w=>setB.has(w)).length;
+  const jac=common/(new Set([...A,...B]).size||1);
+  // نسبة الحروف المشتركة (تشابه تقريبي)
+  const la=a.length, lb=b.length; let i=0, j=0, same=0;
+  while(i<la && j<lb){ if(a[i]===b[j]){ same++; i++; j++; } else if(la-i>lb-j){ i++; } else { j++; } }
+  const dice=2*same/(la+lb);
+  const contain = (a.includes(b)||b.includes(a)) ? 0.9 : 0;
+  return Math.max(jac, dice*0.95, contain);
+}
+function findCard(title){
+  const n=normAr(title); let best=null, bestScore=0;
+  (SERVER_BOOKS||[]).forEach(c=>{
+    const sc = Math.max(sim(n, normAr(c.title)), sim(normAr(c.title+' '+c.author), n)*0.98);
+    if(sc>bestScore){ bestScore=sc; best=c; }
+  });
+  return bestScore>=0.82 ? {card:best, score:bestScore} : null;
+}
+function mergeLibrary(){
+  const out=[]; const used=new Set();
+  (SERVER_BOOKS||[]).forEach(c=>out.push(Object.assign({},c)));
+  (MY||[]).forEach(m=>{
+    const hit=findCard(m.title);
+    if(hit && !used.has(hit.card.id)){
+      used.add(hit.card.id);
+      const idx=out.findIndex(x=>x.id===hit.card.id);
+      if(idx>=0){ out[idx]=Object.assign({},hit.card,{pdfId:m.id, mine:true, pages:m.pages||hit.card.pages}); }
+      else { out.push(Object.assign({},hit.card,{pdfId:m.id, mine:true})); }
+    } else {
+      out.push(Object.assign({},m,{pdfId:m.id}));
+    }
+  });
+  BOOKS = out;
+}
+
 async function boot(){
-  BOOKS = [{"id": "aber-sarir", "title": "عابر سرير", "author": "أحلام مستغانمي", "pages": 320, "edition": "الطبعة الثانية، بيروت ٢٠٠٣", "genre": "رواية أدبية · سيرة ذاتية", "tags": ["أدب عربي", "سيرة متخيّلة", "منفى"], "cover": {"bg": "linear-gradient(150deg,#2f4858 0%,#4a6572 45%,#8a6a4a 100%)", "ink": "#f4ead8"}, "summary": "راوي جزائري من قسنطينة، مصوّر وكاتب عايش في باريس، بيتنقّل بين حاضره هناك وطفولته في القرية. أمه ماتت وهو بيتولّد، وجدّته ربّته، وقرية دخلها القتلة وهو صغير، وصورة خدت جايزة في فرنسا وقلبت حياته. في باريس بيلف بين فرانسواز اللي عايش معاها، وزيّان الرسّام صاحبه، وناصر اللي في المستشفى ومش عارف إن عنده سرطان، وكاتبة التقاها في معرض. الكتاب مفيهوش حبكة تقليدية، بيتقدّم بالذكريات والأسئلة أكتر من الأحداث.", "quotes": [{"page": 47, "text": "على فراشها الأرضيّ، بدأت مشواري في الحياة كعابر سرير ستتلقفه الأسرّة واحدًا بعد الآخر حتّى السرير الأخير."}, {"page": 35, "text": "الموت، كما الحبّ، فيه كثير من التفاصيل العبثيّة. كلاهما خدعة المصادفات المتقنة."}, {"page": 202, "text": "ليت صوتها يباع في الصيدليّات لأشتريه. إنّني أحتاج صوتها لأعيش."}, {"page": 188, "text": "كلّ رواية تضيف إلى عمر الآخرين ما تسرقه من عمر كاتبها."}, {"page": 303, "text": "الوطن وحده يملك حقّ إهانتك، وحقّ إسكاتك، وحقّ قتلك، وحقّ حبّك على طريقته بكلّ تشوّهاته العاطفيّة."}, {"page": 316, "text": "في حبٍّ كهذا لا تتعثّر بجثّة. أنت تتعثّر بمقبرة."}], "note": "لقارئ بيحب النثر العربي المشحون والسيرة الذاتية وأدب المنفى. مش مناسبة لو عايز حبكة سريعة أو نهاية مرتبة."}];
-  BOOKS = BOOKS.concat(MY);
+  SERVER_BOOKS = BUILTIN;
+  try {
+    const r = await fetch('books.json', {cache:'no-store'});
+    if(r.ok){ const j = await r.json(); if(Array.isArray(j) && j.length) SERVER_BOOKS = j; }
+  } catch(e) { /* مفيش نت: نكمل بالكروت المدمجة */ }
+  mergeLibrary();
   $('#sub').textContent = BOOKS.length===1 ? 'رواية واحدة على الرف' : `${BOOKS.length} روايات على الرف`;
   route();
   window.addEventListener('hashchange', route);
   $('#q').addEventListener('input', ()=>route());
-  const pick = document.getElementById('pdfpick');
-  if (pick) pick.addEventListener('change', e => { const f=e.target.files[0]; e.target.value=''; addPdfFile(f); });
+  // مستمع واحد على المستند كله: الشاشة بتترسم من جديد فالعنصر بيتغير، والربط
+  // على العنصر القديم كان بيخلي الرفع يشتغل مرة واحدة بس.
+  document.addEventListener('change', e => {
+    if (e.target && e.target.id === 'pdfpick') {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) addPdfFile(f);
+    }
+  });
 }
 function route(){
   const h = location.hash || '#/';
@@ -258,13 +326,14 @@ function aboutPage(){
 async function loadBook(id){ if(PAGES[id]) return PAGES[id];
   try{ PAGES[id] = await (await fetch('books/'+id+'.json')).json(); }catch(e){ PAGES[id] = null; } return PAGES[id]; }
 async function goPage(p){
-  const b = cur || BOOKS[0]; const data = await loadBook(b.id); curPage = p;
+  let b = cur || BOOKS[0]; const data = await loadBook(b.id); curPage = p;
   $('#rtitle').textContent = b.title + ' — ' + b.author;
   $('#reader').classList.add('on');
   $('#rpage').textContent = p + ' / ' + b.pages;
   $('#rprog').style.width = Math.min(100, p/b.pages*100) + '%';
   const body = document.querySelector('.rbody');
   if (b.mine) {
+    b = Object.assign({}, b, {id: b.pdfId || b.id});
     $('#rtext').innerHTML = '<div class="empty">بيترسم…</div>';
     const url = await renderPdfPage(b.id, p);
     $('#rtext').innerHTML = url ? '<img src="'+url+'" style="width:100%;border-radius:10px;box-shadow:0 6px 18px rgba(40,28,16,.12)">'
