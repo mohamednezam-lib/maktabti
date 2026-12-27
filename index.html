@@ -30,6 +30,7 @@ header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,va
 .cover .ct{font-size:15px;font-weight:700;line-height:1.5}
 .cover .ca{font-size:12px;opacity:.85}
 .cover .cf{height:1px;background:rgba(244,234,216,.45);margin:8px 0}
+.cover.hasimg{background-size:cover;background-position:center top;background-repeat:no-repeat;background-color:#efe7da;padding:0;box-shadow:inset 0 -1px 0 rgba(40,28,16,.14)}
 .bmeta{padding:10px 12px 12px}
 .bmeta .t{font-weight:700;font-size:15px;line-height:1.5}
 .bmeta .a{color:var(--muted);font-size:12.5px;margin-top:2px}
@@ -121,6 +122,9 @@ function countLabel(n){
 function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('on'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('on'),1800); }
 function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function coverHTML(b){
+  if(b.coverImg){
+    return `<div class="cover hasimg" style="background-image:url('${b.coverImg}')" role="img" aria-label="غلاف ${esc(b.title)}"></div>`;
+  }
   return `<div class="cover" style="background:${b.cover.bg}">
     <div><div class="ct">${esc(b.title)}</div><div class="cf"></div><div class="ca">${esc(b.author)}</div></div>
     <div class="ca">${esc(b.genre.split('·')[0].trim())}</div></div>`;
@@ -143,20 +147,48 @@ function coverFor(title){
 }
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
 
+async function coverThumb(doc, width){
+  try{
+    const page = await doc.getPage(1);
+    const base = page.getViewport({scale:1});
+    const vp = page.getViewport({scale:(width||340)/base.width});
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+    await page.render({canvasContext:ctx, viewport:vp}).promise;
+    return cv.toDataURL('image/jpeg',0.72);
+  }catch(e){ return null; }
+}
+async function backfillCovers(){
+  let changed = false;
+  for(const m of MY){
+    if(m.coverImg) continue;
+    try{
+      const blob = await getPdf(m.id);
+      if(!blob) continue;
+      const doc = await pdfjsLib.getDocument({data: await blob.arrayBuffer()}).promise;
+      const c = await coverThumb(doc, 340);
+      if(c){ m.coverImg = c; changed = true; }
+    }catch(e){}
+  }
+  if(changed){ store('myBooks', MY); mergeLibrary(); route(); }
+}
 async function addPdfFile(file){
   if(!file) return;
   const name = file.name.replace(/\.pdf$/i,'').trim() || 'كتاب جديد';
   const id = 'my-' + Date.now();
   toast('بيتخزن الملف…');
   await putPdf(id, file);
-  let pages = 0;
+  let pages = 0, coverImg = null;
   try {
     const buf = await file.arrayBuffer();
     const doc = await pdfjsLib.getDocument({data:buf}).promise;
     pages = doc.numPages;
+    coverImg = await coverThumb(doc, 340);   // أول صفحة = غلاف الكارت
   } catch(e){ pages = 0; }
   const book = {id, title:name, author:'—', pages: pages||1, edition:'ملفك', genre:'كتاب',
-    tags:[], cover:coverFor(name), summary:'', quotes:[], mine:true,
+    tags:[], cover:coverFor(name), coverImg, summary:'', quotes:[], mine:true,
     note: pages? ('الملف اتضاف من موبايلك — '+pages+' صفحة. الكارت الكامل (الملخص والاقتباسات) بيتكتب بعدين.')
                 : 'الملف اتضاف من موبايلك. عدد الصفحات هيتقرا أول ما تفتحه.'};
   MY.push(book); store('myBooks', MY);
@@ -243,7 +275,7 @@ function mergeLibrary(){
     if(hit && !used.has(hit.card.id)){
       used.add(hit.card.id);
       const idx=out.findIndex(x=>x.id===hit.card.id);
-      if(idx>=0){ out[idx]=Object.assign({},hit.card,{pdfId:m.id, mine:true, pages:m.pages||hit.card.pages}); }
+      if(idx>=0){ out[idx]=Object.assign({},hit.card,{pdfId:m.id, mine:true, pages:m.pages||hit.card.pages}, m.coverImg?{coverImg:m.coverImg}:{}); }
       else { out.push(Object.assign({},hit.card,{pdfId:m.id, mine:true})); }
     } else {
       out.push(Object.assign({},m,{pdfId:m.id}));
@@ -263,6 +295,7 @@ async function boot(){
   route();
   window.addEventListener('hashchange', route);
   $('#q').addEventListener('input', ()=>route());
+  backfillCovers();
   // مستمع واحد على المستند كله: الشاشة بتترسم من جديد فالعنصر بيتغير، والربط
   // على العنصر القديم كان بيخلي الرفع يشتغل مرة واحدة بس.
   document.addEventListener('change', e => {
