@@ -5,9 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f7f1e6">
 <title>مكتبتي</title>
-<meta name="apple-mobile-web-app-capable" content="yes">
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<link rel="manifest" href="manifest.json">
+<script src="pdf.min.js"></script>
 <style>
 :root{
   --paper:#f7f1e6; --card:#fffdf8; --ink:#201a15; --muted:#7b6a58;
@@ -134,7 +133,7 @@ function coverFor(title){
   let h=0; for(const c of title) h=(h*31+c.charCodeAt(0))%360;
   return {bg:`linear-gradient(150deg,hsl(${h} 28% 26%),hsl(${(h+40)%360} 30% 42%),hsl(${(h+80)%360} 32% 52%))`, ink:'#f4ead8'};
 }
-if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
 
 async function addPdfFile(file){
   if(!file) return;
@@ -286,7 +285,7 @@ async function goPage(p){
 function closeReader(){ $('#reader').classList.remove('on'); }
 function stepPage(d){ const b=cur||BOOKS[0]; const p=Math.max(1,Math.min(b.pages,curPage+d)); goPage(p); }
 function jumpPrompt(){ const v=prompt('رقم الصفحة؟'); const n=parseInt(v,10); if(n) goPage(Math.max(1,Math.min((cur||BOOKS[0]).pages,n))); }
-
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
 boot();
 </script>
 </body>
