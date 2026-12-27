@@ -77,8 +77,8 @@ header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,va
 <body>
 <header class="top">
   <h1>مكتبتي</h1>
-  <div class="sub" id="sub">رواية واحدة على الرف</div>
-  <div class="search"><input id="q" placeholder="دوّر على رواية أو مؤلف…" autocomplete="off"></div>
+  <div class="sub" id="sub">مكتبتك الشخصية</div>
+  <div class="search"><input id="q" placeholder="دوّر على كتاب أو مؤلف…" autocomplete="off"></div>
 </header>
 <div class="wrap" id="view"></div>
 <div class="nav">
@@ -107,10 +107,17 @@ header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,va
 const $ = s => document.querySelector(s);
 let BOOKS = [], SERVER_BOOKS = [], PAGES = {}, saved = JSON.parse(localStorage.getItem('savedQuotes')||'[]');
 
-const BUILTIN = [{"id": "aber-sarir", "title": "عابر سرير", "author": "أحلام مستغانمي", "pages": 320, "edition": "الطبعة الثانية، بيروت ٢٠٠٣", "genre": "رواية أدبية · سيرة ذاتية", "tags": ["أدب عربي", "سيرة متخيّلة", "منفى"], "cover": {"bg": "linear-gradient(150deg,#2f4858 0%,#4a6572 45%,#8a6a4a 100%)", "ink": "#f4ead8"}, "summary": "راوي جزائري من قسنطينة، مصوّر وكاتب عايش في باريس، بيتنقّل بين حاضره هناك وطفولته في القرية. أمه ماتت وهو بيتولّد، وجدّته ربّته، وقرية دخلها القتلة وهو صغير، وصورة خدت جايزة في فرنسا وقلبت حياته. في باريس بيلف بين فرانسواز اللي عايش معاها، وزيّان الرسّام صاحبه، وناصر اللي في المستشفى ومش عارف إن عنده سرطان، وكاتبة التقاها في معرض. الكتاب مفيهوش حبكة تقليدية، بيتقدّم بالذكريات والأسئلة أكتر من الأحداث.", "quotes": [{"page": 47, "text": "على فراشها الأرضيّ، بدأت مشواري في الحياة كعابر سرير ستتلقفه الأسرّة واحدًا بعد الآخر حتّى السرير الأخير."}, {"page": 35, "text": "الموت، كما الحبّ، فيه كثير من التفاصيل العبثيّة. كلاهما خدعة المصادفات المتقنة."}, {"page": 202, "text": "ليت صوتها يباع في الصيدليّات لأشتريه. إنّني أحتاج صوتها لأعيش."}, {"page": 188, "text": "كلّ رواية تضيف إلى عمر الآخرين ما تسرقه من عمر كاتبها."}, {"page": 303, "text": "الوطن وحده يملك حقّ إهانتك، وحقّ إسكاتك، وحقّ قتلك، وحقّ حبّك على طريقته بكلّ تشوّهاته العاطفيّة."}, {"page": 316, "text": "في حبٍّ كهذا لا تتعثّر بجثّة. أنت تتعثّر بمقبرة."}], "note": "لقارئ بيحب النثر العربي المشحون والسيرة الذاتية وأدب المنفى. مش مناسبة لو عايز حبكة سريعة أو نهاية مرتبة."}];let lib = JSON.parse(localStorage.getItem('library')||'["aber-sarir"]');
+const BUILTIN = [{"id":"aber-sarir","title":"عابر سرير","author":"أحلام مستغانمي","pages":320,"edition":"الطبعة الثانية، بيروت ٢٠٠٣","genre":"رواية أدبية · سيرة ذاتية","tags":["أدب عربي","سيرة متخيّلة","منفى"],"cover":{"bg":"linear-gradient(150deg,#2f4858 0%,#4a6572 45%,#8a6a4a 100%)","ink":"#f4ead8"},"summary":"راوي جزائري من قسنطينة، مصوّر وكاتب عايش في باريس، بيتنقّل بين حاضره هناك وطفولته في القرية. أمه ماتت وهو بيتولّد، وجدّته ربّته، وقرية دخلها القتلة وهو صغير، وصورة خدت جايزة في فرنسا وقلبت حياته. في باريس بيلف بين فرانسواز اللي عايش معاها، وزيّان الرسّام صاحبه، وناصر اللي في المستشفى ومش عارف إن عنده سرطان، وكاتبة التقاها في معرض. الكتاب مفيهوش حبكة تقليدية، بيتقدّم بالذكريات والأسئلة أكتر من الأحداث.","quotes":[{"page":47,"text":"على فراشها الأرضيّ، بدأت مشواري في الحياة كعابر سرير ستتلقفه الأسرّة واحدًا بعد الآخر حتّى السرير الأخير."},{"page":35,"text":"الموت، كما الحبّ، فيه كثير من التفاصيل العبثيّة. كلاهما خدعة المصادفات المتقنة."},{"page":202,"text":"ليت صوتها يباع في الصيدليّات لأشتريه. إنّني أحتاج صوتها لأعيش."},{"page":188,"text":"كلّ رواية تضيف إلى عمر الآخرين ما تسرقه من عمر كاتبها."},{"page":303,"text":"الوطن وحده يملك حقّ إهانتك، وحقّ إسكاتك، وحقّ قتلك، وحقّ حبّك على طريقته بكلّ تشوّهاته العاطفيّة."},{"page":316,"text":"في حبٍّ كهذا لا تتعثّر بجثّة. أنت تتعثّر بمقبرة."}],"note":"لقارئ بيحب النثر العربي المشحون والسيرة الذاتية وأدب المنفى. مش مناسبة لو عايز حبكة سريعة أو نهاية مرتبة."},{"id":"al-qawaid-al-ashr","title":"القواعد العشر","author":"أ.د. عبد الكريم بكار","pages":120,"edition":"أهم القواعد في تربية الأبناء · دار السلام، الطبعة الثانية ١٤٣٠هـ / ٢٠٠٩م","genre":"تربية · تنمية أسرية","tags":["تربية الأبناء","التربية الرشيدة ٢","عبد الكريم بكار"],"cover":{"bg":"linear-gradient(150deg,#5c2a2a 0%,#8a4a35 45%,#c9a06a 100%)","ink":"#f7ecd9"},"summary":"الكتاب مش نصايح متفرقة، ده عشر قواعد بيكوّنوا الهيكل اللي بتربّي عليه. بكار بيقول إن الطفل أعقد من أي آلة، ومع إننا بنقرا كتالوج كل جهاز جديد، محدش بيقرا كتالوج ابنه. القواعد بتبدأ من ما قبل الإنجاب، وبتعدّي على الأفكار المسبقة اللي بنكوّنها عن ولادنا، وإن التربية للأحفاد مش للجيل ده بس، وإن البيت من غير مرح وإيجابية مش بيت، وإن التربية اهتمام قبل أي حاجة، وبتخلص بالتأديب من غير قسوة والرضا كأساس للسعادة. كل قاعدة بتبدأ بـ«إضاءة» سطر واحد بيقول خلاصتها، والكتاب كله مبني على إن التربية ثقافة بتتعلّم مش غريزة.","quotes":[{"page":8,"text":"الطفل أعقد من أي آلة، وتحتاج تربيته التربية الرشيدة إلى معرفة وخبرة وحذق، لكن الناس لا يحبون الاعتراف بذلك."},{"page":10,"text":"علينا أن نستمر في العمل ولو لم نر النتائج، ولم نلمس التغيرات؛ فهي موجودة، وكثيرًا ما تظهر فجأة."},{"page":12,"text":"تعاملنا مع الحالات الخاصة والصعبة يشكل اختبارًا لنا، وعلينا أن ننجح في ذلك الاختبار."},{"page":62,"text":"لا حياة أسرية جميلة من غير شيئين: المرح والإيجابية."},{"page":63,"text":"قلنا: إن التربية اهتمام؛ لأنه فعلًا لا تربية من غير اهتمام."},{"page":65,"text":"إن جزءًا كبيرًا من اهتمامنا ووعينا ومتابعتنا ينبغي أن ينصبّ على إدراك المسار الذي تمضي فيه أسرتنا."}],"note":"لكل أب وأم عنده ولاد صغيرين أو مراهقين، ومحتاج إطار يشتغل عليه مش نصايح متفرقة. لغته سهلة ومباشرة، وكل قاعدة تقدر تخلصها في قعدة. أرقام الصفحات على ملف الـPDF اللي في المكتبة."}];let lib = JSON.parse(localStorage.getItem('library')||'["aber-sarir"]');
 let cur = null, curPage = 1;
 
 const store = (k,v)=>localStorage.setItem(k, JSON.stringify(v));
+function countLabel(n){
+  if(n===0) return 'الرف فاضي';
+  if(n===1) return 'كتاب واحد على الرف';
+  if(n===2) return 'كتابان على الرف';
+  if(n<=10) return n+' كتب على الرف';
+  return n+' كتابًا على الرف';
+}
 function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('on'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('on'),1800); }
 function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function coverHTML(b){
@@ -138,7 +145,7 @@ if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js
 
 async function addPdfFile(file){
   if(!file) return;
-  const name = file.name.replace(/\.pdf$/i,'').trim() || 'رواية جديدة';
+  const name = file.name.replace(/\.pdf$/i,'').trim() || 'كتاب جديد';
   const id = 'my-' + Date.now();
   toast('بيتخزن الملف…');
   await putPdf(id, file);
@@ -148,13 +155,13 @@ async function addPdfFile(file){
     const doc = await pdfjsLib.getDocument({data:buf}).promise;
     pages = doc.numPages;
   } catch(e){ pages = 0; }
-  const book = {id, title:name, author:'—', pages: pages||1, edition:'ملفك', genre:'رواية',
+  const book = {id, title:name, author:'—', pages: pages||1, edition:'ملفك', genre:'كتاب',
     tags:[], cover:coverFor(name), summary:'', quotes:[], mine:true,
     note: pages? ('الملف اتضاف من موبايلك — '+pages+' صفحة. الكارت الكامل (الملخص والاقتباسات) بيتكتب بعدين.')
                 : 'الملف اتضاف من موبايلك. عدد الصفحات هيتقرا أول ما تفتحه.'};
   MY.push(book); store('myBooks', MY);
   mergeLibrary();
-  $('#sub').textContent = BOOKS.length===1 ? 'رواية واحدة على الرف' : `${BOOKS.length} روايات على الرف`;
+  $('#sub').textContent = countLabel(BOOKS.length);
   // لو الملف طابق كارت موجود، بنفتح الكارت الكامل (الملخص والاقتباسات) مش نسخة تانية
   const merged = BOOKS.find(x=>x.pdfId===id);
   if (merged) toast('اتضاف على كارت: ' + merged.title);
@@ -243,7 +250,7 @@ async function boot(){
     if(r.ok){ const j = await r.json(); if(Array.isArray(j) && j.length) SERVER_BOOKS = j; }
   } catch(e) { /* مفيش نت: نكمل بالكروت المدمجة */ }
   mergeLibrary();
-  $('#sub').textContent = BOOKS.length===1 ? 'رواية واحدة على الرف' : `${BOOKS.length} روايات على الرف`;
+  $('#sub').textContent = countLabel(BOOKS.length);
   route();
   window.addEventListener('hashchange', route);
   $('#q').addEventListener('input', ()=>route());
@@ -273,7 +280,7 @@ function home(){
   $('#view').innerHTML = `<div class="grid">
     ${list.map(b=>`<a class="bcard" href="#/book/${b.id}">${coverHTML(b)}
       <div class="bmeta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)} · ${b.pages} صفحة</div></div></a>`).join('')}
-    <label class="add" for="pdfpick"><span style="font-size:30px;line-height:1">+</span>أضف رواية (PDF)</label>
+    <label class="add" for="pdfpick"><span style="font-size:30px;line-height:1">+</span>أضف كتاب (PDF)</label>
     <input id="pdfpick" type="file" accept="application/pdf,.pdf" style="display:none">
   </div>`;
 }
@@ -302,7 +309,7 @@ function bookPage(id){
   <div class="actions">
     <button class="btn primary" onclick="goPage(1)">ابدأ القراءة</button>
     <button class="btn" onclick="toggleLib('${b.id}',this)">${inLib?'في مكتبتك ✓':'أضف للمكتبة'}</button>
-    <button class="btn ghost" onclick="toast('التصنيف بيتفتح لما تضيف روايات تانية')">صنّفها بنفسي</button>
+    <button class="btn ghost" onclick="toast('التصنيف بيتفتح لما تضيف كتب تانية')">صنّفها بنفسي</button>
   </div>`;
   window.scrollTo(0,0);
 }
@@ -315,13 +322,13 @@ function savedPage(){
   $('#view').innerHTML = all.length? `<div class="card"><h3>اقتباساتي</h3>
     ${all.map(({b,q})=>`<div class="quote"><p>${esc(q.text)}</p><div class="qrow"><span class="pnum">${esc(b.title)} · ص ${q.page}</span>
     <button class="btn" onclick="location.hash='#/book/${b.id}';setTimeout(()=>goPage(${q.page}),120)">روح للصفحة</button></div></div>`).join('')}</div>`
-    : `<div class="empty">لسه مفيش اقتباسات محفوظة.<br>افتح رواية ودوس «احفظ الاقتباس».</div>`;
+    : `<div class="empty">لسه مفيش اقتباسات محفوظة.<br>افتح كتاب ودوس «احفظ الاقتباس».</div>`;
 }
 function aboutPage(){
   $('#view').innerHTML = `<div class="card"><h3>عن التطبيق</h3>
-    <p>مكتبتك الشخصية: كل رواية ليها كارت فيه الغلاف والعنوان والمؤلفة والتصنيف وعدد الصفحات، وملخص، واقتباسات بأرقام صفحاتها.</p>
+    <p>مكتبتك الشخصية: كل كتاب ليه كارت فيه الغلاف والعنوان والمؤلف والتصنيف وعدد الصفحات، وملخص، واقتباسات بأرقام صفحاتها.</p>
     <p>التطبيق بيتثبت على الأندرويد من المتصفح (PWA) من غير متجر: من قايمة المتصفح اختار «إضافة إلى الشاشة الرئيسية».</p>
-    <p class="sub" style="color:var(--muted)">الإصدار الأول · رواية واحدة</p></div>`;
+    <p class="sub" style="color:var(--muted)">الإصدار الأول</p></div>`;
 }
 async function loadBook(id){ if(PAGES[id]) return PAGES[id];
   try{ PAGES[id] = await (await fetch('books/'+id+'.json')).json(); }catch(e){ PAGES[id] = null; } return PAGES[id]; }
