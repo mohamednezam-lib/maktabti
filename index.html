@@ -206,7 +206,7 @@ async function addPdfFile(file){
     pages = doc.numPages;
     coverImg = await coverThumb(doc, 340);   // أول صفحة = غلاف الكارت
   } catch(e){ pages = 0; }
-  const book = {id, title:name, author:'—', pages: pages||1, edition:'ملفك', genre:'كتاب',
+  const book = {id, title:name, author:'—', pages: pages||1, edition:'ملفك', genre:'كتبك المرفوعة',
     tags:[], cover:coverFor(name), coverImg, summary:'', quotes:[], mine:true,
     note: pages? ('الملف اتضاف من موبايلك — '+pages+' صفحة. الكارت الكامل (الملخص والاقتباسات) بيتكتب بعدين.')
                 : 'الملف اتضاف من موبايلك. عدد الصفحات هيتقرا أول ما تفتحه.'};
@@ -348,7 +348,7 @@ function home(){
     <input id="pdfpick" type="file" accept="application/pdf,.pdf" style="display:none">
   </div>`;
 }
-const GENRE_MERGE = {'تنمية ذاتية':'تطوير ذات','فكر ديني':'فكر'};
+const GENRE_MERGE = {'تنمية ذاتية':'تطوير ذات','فكر ديني':'فكر','كتاب':'كتبك المرفوعة'};
 function genreOf(b){
   const g = String(b.genre||'').split('\u00b7')[0].trim();
   if(!g) return 'غير مصنّف';
