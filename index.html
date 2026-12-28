@@ -43,6 +43,8 @@ header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,va
 .addbar .t i{font-style:normal;font-size:12px;color:var(--muted);font-weight:600}
 .addbar.busy{color:var(--muted);border-style:solid}
 .add span{font-size:34px;line-height:1}
+.bkbar{display:flex;gap:8px;margin:-4px 0 14px}
+.bkbar .btn{flex:1;font-size:13px;padding:9px 8px;line-height:1.2}
 .genres{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
 .gcard{display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);background:#fffdf8;border-radius:14px;padding:12px 14px;box-shadow:0 1px 4px rgba(40,28,16,.05)}
 .gcard .gname{font-weight:700;font-size:15px;line-height:1.5}
@@ -355,6 +357,11 @@ async function boot(){
       e.target.value = '';
       if (fs.length) addPdfFiles(fs);
     }
+    if (e.target && e.target.id === 'ziprestore') {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) restoreZip(f).catch(()=>toast('مش عارف أقرا ملف النسخة'));
+    }
   });
 }
 function route(){
@@ -370,11 +377,115 @@ function route(){
   if (h.startsWith('#/about')) return aboutPage();
   return home();
 }
+/* ---------------- نسخة احتياطية: ZIP مخزَّن (بدون ضغط) بجافاسكريبت لوحدها ---------------- */
+const CRC_TABLE = (()=>{ const t=new Uint32Array(256);
+  for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = (c&1) ? (0xEDB88320 ^ (c>>>1)) : (c>>>1); t[n]=c>>>0; }
+  return t; })();
+function crc32(u8){ let c=0xFFFFFFFF;
+  for(let i=0;i<u8.length;i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c>>>8);
+  return (c ^ 0xFFFFFFFF)>>>0; }
+function zipStore(files){
+  const enc = new TextEncoder(); const parts=[]; const central=[]; let offset=0;
+  const now = new Date();
+  const time = ((now.getHours()<<11) | (now.getMinutes()<<5) | (now.getSeconds()>>1)) & 0xFFFF;
+  const date = (((now.getFullYear()-1980)<<9) | ((now.getMonth()+1)<<5) | now.getDate()) & 0xFFFF;
+  for(const f of files){
+    const nb = enc.encode(f.name); const crc = crc32(f.data); const sz = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true);
+    lh.setUint16(8,0,true); lh.setUint16(10,time,true); lh.setUint16(12,date,true);
+    lh.setUint32(14,crc,true); lh.setUint32(18,sz,true); lh.setUint32(22,sz,true);
+    lh.setUint16(26,nb.length,true); lh.setUint16(28,0,true);
+    parts.push(new Uint8Array(lh.buffer), nb, f.data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true);
+    ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true); ch.setUint16(12,time,true); ch.setUint16(14,date,true);
+    ch.setUint32(16,crc,true); ch.setUint32(20,sz,true); ch.setUint32(24,sz,true);
+    ch.setUint16(28,nb.length,true); ch.setUint16(30,0,true); ch.setUint16(32,0,true);
+    ch.setUint16(34,0,true); ch.setUint16(36,0,true); ch.setUint32(38,0,true); ch.setUint32(42,offset,true);
+    central.push(new Uint8Array(ch.buffer), nb);
+    offset += 30 + nb.length + sz;
+  }
+  let cdSize = 0; central.forEach(p=>cdSize += p.length);
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0,0x06054b50,true); eocd.setUint16(4,0,true); eocd.setUint16(6,0,true);
+  eocd.setUint16(8,files.length,true); eocd.setUint16(10,files.length,true);
+  eocd.setUint32(12,cdSize,true); eocd.setUint32(16,offset,true); eocd.setUint16(20,0,true);
+  return new Blob(parts.concat(central, [new Uint8Array(eocd.buffer)]), {type:'application/zip'});
+}
+function humanSize(n){ return n>=1048576 ? (Math.round(n/104857.6)/10)+' ميجا' : Math.max(1,Math.round(n/1024))+' كيلو'; }
+async function backupAll(){
+  if(!MY.length){ toast('مفيش كتب منزّلة على الجهاز'); return; }
+  toast('بنجهّز النسخة…');
+  const files=[]; let n=0, bytes=0;
+  for(const m of MY){
+    let blob=null;
+    try{ blob = await getPdf(m.id); }catch(e){}
+    if(!blob) continue;
+    const u8 = new Uint8Array(await blob.arrayBuffer());
+    files.push({name:'books/'+m.id+'.pdf', data:u8});
+    n++; bytes += u8.length;
+  }
+  const meta = {version:1, at:new Date().toISOString(), books:MY, saved:saved, library:lib, prog:prog};
+  files.unshift({name:'maktabti-backup.json', data:new TextEncoder().encode(JSON.stringify(meta))});
+  const zip = zipStore(files);
+  const pad = x=>String(x).padStart(2,'0'); const d=new Date();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(zip);
+  a.download = 'maktabti-'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'.zip';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
+  toast('اتنزلت نسخة فيها '+n+' ملف ('+humanSize(bytes)+')');
+}
+async function restoreZip(file){
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  let eocd = -1;
+  const floor = Math.max(0, buf.length-22-65535);
+  for(let i=buf.length-22;i>=floor;i--){ if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; } }
+  if(eocd<0) throw new Error('not zip');
+  const count = dv.getUint16(eocd+10,true);
+  let p = dv.getUint32(eocd+16,true);
+  const dec = new TextDecoder();
+  let added=0, meta=null;
+  for(let k=0;k<count;k++){
+    if(p+46>buf.length || dv.getUint32(p,true)!==0x02014b50) break;
+    const method = dv.getUint16(p+10,true);
+    const csize = dv.getUint32(p+20,true);
+    const nlen = dv.getUint16(p+28,true), elen = dv.getUint16(p+30,true), clen = dv.getUint16(p+32,true);
+    const lho = dv.getUint32(p+42,true);
+    const name = dec.decode(buf.subarray(p+46, p+46+nlen));
+    const lnlen = dv.getUint16(lho+26,true), lelen = dv.getUint16(lho+28,true);
+    const start = lho+30+lnlen+lelen;
+    const data = buf.subarray(start, start+csize);
+    if(method===0){
+      if(name==='maktabti-backup.json'){ try{ meta = JSON.parse(dec.decode(data)); }catch(e){} }
+      else if(name.startsWith('books/') && name.endsWith('.pdf')){
+        const id = name.slice(6,-4);
+        await putPdf(id, new Blob([data], {type:'application/pdf'}));
+        added++;
+      }
+    }
+    p += 46+nlen+elen+clen;
+  }
+  if(meta){
+    const have = new Set(MY.map(m=>m.id));
+    (meta.books||[]).forEach(b=>{ if(b && b.id && !have.has(b.id)){ MY.push(b); have.add(b.id); } });
+    localStorage.setItem('myBooks', JSON.stringify(MY));
+    if(Array.isArray(meta.saved)){ saved = Array.from(new Set([].concat(saved, meta.saved))); localStorage.setItem('savedQuotes', JSON.stringify(saved)); }
+    if(Array.isArray(meta.library)){ lib = Array.from(new Set([].concat(lib, meta.library))); localStorage.setItem('library', JSON.stringify(lib)); }
+    if(meta.prog && typeof meta.prog==='object'){ prog = Object.assign({}, meta.prog, prog); localStorage.setItem('readingProgress', JSON.stringify(prog)); }
+  }
+  mergeLibrary(); route();
+  toast(added ? ('اترجعت '+added+' ملف') : 'مفيش ملفات في النسخة');
+}
 function home(){
   const q = ($('#q').value||'').trim();
   const list = BOOKS.filter(b=>!q || b.title.includes(q) || b.author.includes(q));
   $('#view').innerHTML = `<label class="addbar" id="addbar" for="pdfpick"><span class="plus">+</span><span class="t">أضف كتب (PDF)<i>ممكن تختار أكتر من ملف مرة واحدة</i></span></label>
   <input id="pdfpick" type="file" accept="application/pdf,.pdf" multiple style="display:none">
+  <div class="bkbar"><button class="btn ghost" onclick="backupAll()">نسخة احتياطية</button><button class="btn ghost" onclick="document.getElementById('ziprestore').click()">استعادة</button></div>
+  <input id="ziprestore" type="file" accept=".zip,application/zip" style="display:none">
   <div class="grid">
     ${list.map(b=>`<a class="bcard" href="#/book/${b.id}">${coverHTML(b)}
       <div class="bmeta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)} · ${b.pages} صفحة</div>${progBadge(b)}</div></a>`).join('')}
