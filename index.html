@@ -201,7 +201,7 @@ async function backfillCovers(){
 async function addPdfFile(file, opts){
   opts = opts || {};
   if(!file) return;
-  const name = file.name.replace(/\.pdf$/i,'').trim() || 'كتاب جديد';
+  const name = stemName(file.name) || 'كتاب جديد';
   const id = 'my-' + Date.now() + '-' + (++pdfSeq);
   if(!opts.quiet) toast('بيتخزن الملف…');
   await putPdf(id, file);
@@ -274,7 +274,16 @@ function normAr(t){
     .replace(/\u0649/g,'ي').replace(/\u0626/g,'ي').replace(/\u0624/g,'و')
     .replace(/\u0629/g,'ه').replace(/\u0640/g,'')                           // ة، تطويل
     .replace(/[^\p{L}\p{N}]+/gu,' ')                                        // علامات ومسافات
-    .trim().replace(/\s+/g,' ').toLowerCase();
+    .trim().replace(/\s+/g,' ').toLowerCase()
+    .replace(/([a-z0-9])\1+/g,'$1');                                          // alelaaaaaaj ← alelaj
+}
+/* اسم الملف من غير الامتداد واللواحق (زي -fe8e5330-29f9e072) */
+function stemName(t){
+  return String(t||'')
+    .replace(/\.pdf$/i,'')
+    .replace(/(?:[-_][0-9a-f]{6,})+\s*$/i,'')
+    .replace(/[-_\s]+$/,'')
+    .trim();
 }
 function sim(a,b){
   if(!a||!b) return 0;
@@ -295,12 +304,15 @@ function cardKeys(c){
   return out;
 }
 function findCard(title){
-  const n=normAr(title); let best=null, bestScore=0;
+  const n=normAr(title), ns=normAr(stemName(title)); let best=null, bestScore=0;
   (SERVER_BOOKS||[]).forEach(c=>{
     const keys = cardKeys(c);
     keys.forEach(k=>{
-      const kn = normAr(k);
-      const sc = Math.max(sim(n, kn), sim(n, normAr(k+' '+c.author))*0.98, sim(n, normAr(c.title+' '+c.author))*0.98);
+      const kn = normAr(k), ks = normAr(stemName(k));
+      const sc = Math.max(
+        sim(n, kn), sim(ns, ks), sim(n, ks), sim(ns, kn),
+        sim(n, normAr(k+' '+c.author))*0.98,
+        sim(n, normAr(c.title+' '+c.author))*0.98);
       if(sc>bestScore){ bestScore=sc; best=c; }
     });
   });
@@ -317,7 +329,7 @@ function mergeLibrary(){
       if(idx>=0){ out[idx]=Object.assign({},hit.card,{pdfId:m.id, mine:true, pages:m.pages||hit.card.pages}, m.coverImg?{coverImg:m.coverImg}:{}); }
       else { out.push(Object.assign({},hit.card,{pdfId:m.id, mine:true})); }
     } else {
-      out.push(Object.assign({},m,{pdfId:m.id}));
+      out.push(Object.assign({},m,{title:stemName(m.title)||m.title,pdfId:m.id}));
     }
   });
   BOOKS = out;
