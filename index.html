@@ -340,10 +340,12 @@ function home(){
     <input id="pdfpick" type="file" accept="application/pdf,.pdf" style="display:none">
   </div>`;
 }
+const GENRE_MERGE = {'تنمية ذاتية':'تطوير ذات','فكر ديني':'فكر'};
 function genreOf(b){
   const g = String(b.genre||'').split('\u00b7')[0].trim();
   if(!g) return 'غير مصنّف';
-  return /^رواي/.test(g) ? 'روايات' : g;
+  if(/^رواي/.test(g)) return 'روايات';
+  return GENRE_MERGE[g] || g;
 }
 function booksWord(n){ return n===1?'كتاب واحد':n===2?'كتابان':n<=10?n+' كتب':n+' كتابًا'; }
 function genresIndex(){
