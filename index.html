@@ -40,6 +40,15 @@ header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,va
 .bcard{position:relative}
 .bcard.done .cover{filter:grayscale(.5) brightness(.94)}
 .bcard.done .bmeta .t{color:var(--muted)}
+.delbtn{position:absolute;top:8px;left:8px;width:26px;height:26px;border-radius:50%;border:1px solid rgba(0,0,0,.12);background:rgba(255,255,255,.94);color:#a23a2a;font-size:14px;font-weight:700;line-height:1;cursor:pointer;z-index:3;padding:0}
+.btn.danger{background:#a23a2a;border-color:#a23a2a;color:#fff}
+.bcard.gone .cover{filter:grayscale(.85) brightness(.92)}
+.modal{position:fixed;inset:0;background:rgba(28,20,12,.5);display:flex;align-items:center;justify-content:center;padding:18px;z-index:99}
+.mbox{background:var(--card);border-radius:16px;padding:18px;max-width:430px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.28)}
+.mh{font-weight:800;font-size:16px;margin-bottom:8px;color:var(--ink)}
+.mb{font-size:13.5px;color:var(--muted);line-height:1.8;margin-bottom:14px}
+.mrow{display:flex;gap:8px}
+.mrow .btn{flex:1}
 .dupchip{margin-top:6px;display:inline-block;background:#f6efe3;border:1px solid #e2d3b8;color:#8a6a34;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700}
 .copylist{display:flex;flex-direction:column;gap:8px}
 .copyrow{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
@@ -176,6 +185,10 @@ let MY = JSON.parse(localStorage.getItem('myBooks')||'[]');
 /* الكتب اللي خلصها — بتتحفظ على الجهاز وبتنزل مع النسخة الاحتياطية */
 let finished = JSON.parse(localStorage.getItem('finishedBooks')||'[]');
 let libFilter = localStorage.getItem('libFilter') || 'all';
+/* الكتب المحذوفة من الرف — بتتحفظ على الجهاز، والكتالوج المنشور ما بيتغيّرش */
+let deleted = JSON.parse(localStorage.getItem('deletedBooks')||'[]');
+const isDeleted = id => deleted.includes(id);
+function deletedCount(){ return BOOKS.filter(b=>isDeleted(b.id)).length; }
 const isDone = b => !!b && finished.includes(b.id);
 function doneCount(){ return BOOKS.filter(isDone).length; }
 function toggleDone(id, ev){
@@ -187,6 +200,55 @@ function toggleDone(id, ev){
   route();
 }
 function setFilter(f){ libFilter = f; localStorage.setItem('libFilter', f); route(); }
+async function delPdf(id){ const db=await idb(); return new Promise((res,rej)=>{ const tx=db.transaction('pdfs','readwrite'); tx.objectStore('pdfs').delete(id); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); }
+let pendingDel=null;
+function askDelete(id, ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  const b = BOOKS.find(x=>x.id===id); if(!b) return;
+  pendingDel = id;
+  const mineIds = new Set();
+  if(b.pdfId && (MY||[]).some(m=>m.id===b.pdfId)) mineIds.add(b.pdfId);
+  (b.copies||[]).forEach(c=>{ if((MY||[]).some(m=>m.id===c.id)) mineIds.add(c.id); });
+  const isCat = (SERVER_BOOKS||[]).some(c=>c.id===id);
+  const parts=[];
+  if(isCat) parts.push('هيتشال من رفك، وتقدر ترجّعه من فلتر «المحذوفة».');
+  if(mineIds.size) parts.push('وملف الـPDF بتاعه ('+(mineIds.size>1?mineIds.size+' ملفات':'ملف واحد')+') هيتشال من جهازك خالص والمساحة بتتفضى — مفيش رجوع للملف.');
+  if(!parts.length) parts.push('هيتشال من رفك.');
+  const el=document.createElement('div');
+  el.className='modal'; el.id='delmodal';
+  el.innerHTML = `<div class="mbox">
+    <div class="mh">تحذف «${esc(b.title)}»؟</div>
+    <div class="mb">${esc(b.author)} · ${b.pages} صفحة<br>${parts.join(' ')}</div>
+    <div class="mrow"><button class="btn danger" onclick="doDelete()">احذف</button>
+    <button class="btn" onclick="closeModal()">إلغاء</button></div></div>`;
+  document.body.appendChild(el);
+}
+function closeModal(){ const m=document.getElementById('delmodal'); if(m) m.remove(); pendingDel=null; }
+async function doDelete(){
+  const id=pendingDel; const b=BOOKS.find(x=>x.id===id); closeModal(); if(!b) return;
+  const ids=new Set();
+  if(b.pdfId) ids.add(b.pdfId);
+  (b.copies||[]).forEach(c=>ids.add(c.id));
+  let freed=0, gone=0;
+  for(const fid of ids){
+    if(!(MY||[]).some(m=>m.id===fid)) continue;
+    try{ const blob=await getPdf(fid); if(blob) freed+=blob.size; }catch(e){}
+    try{ await delPdf(fid); gone++; }catch(e){}
+  }
+  MY = (MY||[]).filter(m=>!ids.has(m.id)); store('myBooks', MY);
+  finished = finished.filter(x=>x!==id); store('finishedBooks', finished);
+  lib = lib.filter(x=>x!==id); store('library', lib);
+  if((SERVER_BOOKS||[]).some(c=>c.id===id) && !deleted.includes(id)){ deleted=deleted.concat([id]); store('deletedBooks', deleted); }
+  mergeLibrary(); route();
+  toast(gone ? ('اتحذف «'+b.title+'» — اتفضى '+humanSize(freed)) : ('اتحذف «'+b.title+'» من رفك'));
+}
+function restoreBook(id, ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  deleted = deleted.filter(x=>x!==id); store('deletedBooks', deleted);
+  mergeLibrary(); route();
+  const b=BOOKS.find(x=>x.id===id);
+  toast('رجع «'+(b?b.title:'الكتاب')+'» للرف');
+}
 function idb(){
   return new Promise((res,rej)=>{
     const r = indexedDB.open('library',1);
@@ -249,7 +311,7 @@ async function addPdfFile(file, opts){
                 : 'الملف اتضاف من موبايلك. عدد الصفحات هيتقرا أول ما تفتحه.'};
   MY.push(book); store('myBooks', MY);
   mergeLibrary();
-  $('#sub').textContent = countLabel(BOOKS.length);
+  $('#sub').textContent = countLabel(BOOKS.filter(b=>!isDeleted(b.id)).length);
   // لو الملف طابق كارت موجود، بنفتح الكارت الكامل (الملخص والاقتباسات) مش نسخة تانية
   const merged = BOOKS.find(x=>x.pdfId===id) || BOOKS.find(x=>(x.copies||[]).some(c=>c.id===id));
   if (opts.batch) return merged ? merged.id : id;
@@ -437,7 +499,7 @@ async function boot(){
     if(r.ok){ const j = await r.json(); if(Array.isArray(j) && j.length) SERVER_BOOKS = j; }
   } catch(e) { /* مفيش نت: نكمل بالكروت المدمجة */ }
   mergeLibrary();
-  $('#sub').textContent = countLabel(BOOKS.length);
+  $('#sub').textContent = countLabel(BOOKS.filter(b=>!isDeleted(b.id)).length);
   route();
   window.addEventListener('hashchange', route);
   $('#q').addEventListener('input', ()=>route());
@@ -519,7 +581,7 @@ async function backupAll(){
     files.push({name:'books/'+m.id+'.pdf', data:u8});
     n++; bytes += u8.length;
   }
-  const meta = {version:2, at:new Date().toISOString(), books:MY, saved:saved, library:lib, prog:prog, finished:finished};
+  const meta = {version:3, at:new Date().toISOString(), books:MY, saved:saved, library:lib, prog:prog, finished:finished, deleted:deleted};
   files.unshift({name:'maktabti-backup.json', data:new TextEncoder().encode(JSON.stringify(meta))});
   const zip = zipStore(files);
   const pad = x=>String(x).padStart(2,'0'); const d=new Date();
@@ -569,30 +631,37 @@ async function restoreZip(file){
     if(Array.isArray(meta.library)){ lib = Array.from(new Set([].concat(lib, meta.library))); localStorage.setItem('library', JSON.stringify(lib)); }
     if(meta.prog && typeof meta.prog==='object'){ prog = Object.assign({}, meta.prog, prog); localStorage.setItem('readingProgress', JSON.stringify(prog)); }
     if(Array.isArray(meta.finished)){ finished = Array.from(new Set([].concat(finished, meta.finished))); localStorage.setItem('finishedBooks', JSON.stringify(finished)); }
+    if(Array.isArray(meta.deleted)){ deleted = Array.from(new Set([].concat(deleted, meta.deleted))); localStorage.setItem('deletedBooks', JSON.stringify(deleted)); }
   }
   mergeLibrary(); route();
   toast(added ? ('اترجعت '+added+' ملف') : 'مفيش ملفات في النسخة');
 }
 function home(){
   const q = ($('#q').value||'').trim();
-  let list = BOOKS.filter(b=>!q || b.title.includes(q) || b.author.includes(q));
+  const shelved = BOOKS.filter(b=>!isDeleted(b.id));
+  let list = shelved.filter(b=>!q || b.title.includes(q) || b.author.includes(q));
   if(libFilter==='done') list = list.filter(isDone);
-  const nDone = doneCount();
+  if(libFilter==='deleted') list = BOOKS.filter(b=>isDeleted(b.id)).filter(b=>!q || b.title.includes(q) || b.author.includes(q));
+  const deleting = libFilter==='deleted';
+  const nDone = doneCount(), nDel = deletedCount();
   $('#view').innerHTML = `<label class="addbar" id="addbar" for="pdfpick"><span class="plus">+</span><span class="t">أضف كتب (PDF)<i>ممكن تختار أكتر من ملف مرة واحدة</i></span></label>
   <input id="pdfpick" type="file" accept="application/pdf,.pdf" multiple style="display:none">
   <div class="bkbar"><button class="btn ghost" onclick="backupAll()">نسخة احتياطية</button><button class="btn ghost" onclick="document.getElementById('ziprestore').click()">استعادة</button></div>
   <input id="ziprestore" type="file" accept=".zip,application/zip" style="display:none">
   <div class="donebar">
-    <button class="fbtn${libFilter==='all'?' on':''}" onclick="setFilter('all')">كل الكتب (${BOOKS.length})</button>
+    <button class="fbtn${libFilter==='all'?' on':''}" onclick="setFilter('all')">كل الكتب (${shelved.length})</button>
     <button class="fbtn${libFilter==='done'?' on':''}" onclick="setFilter('done')">اللي خلصته (${nDone})</button>
+    ${nDel?`<button class="fbtn${deleting?' on':''}" onclick="setFilter('deleted')">المحذوفة (${nDel})</button>`:''}
   </div>
   <div class="grid">
-    ${list.map(b=>`<a class="bcard${isDone(b)?' done':''}" href="#/book/${b.id}">${coverHTML(b)}
-      ${isDone(b)?'<div class="donebadge">✓ خلصته</div>':''}
-      <div class="bmeta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)} · ${b.pages} صفحة</div>${progBadge(b)}${b.dupNote?'<div class="dupchip">نسخة من كتاب عندك</div>':''}
-      <button class="donebtn" onclick="toggleDone('${b.id}',event)">${isDone(b)?'رجّعه':'خلصته ✓'}</button></div></a>`).join('')}
+    ${list.map(b=>`<a class="bcard${isDone(b)?' done':''}${deleting?' gone':''}" href="${deleting?'javascript:void(0)':'#/book/'+b.id}">${coverHTML(b)}
+      ${deleting?'':`<button class="delbtn" title="احذف الكتاب" onclick="askDelete('${b.id}',event)">✕</button>`}
+      ${isDone(b)&&!deleting?'<div class="donebadge">✓ خلصته</div>':''}
+      <div class="bmeta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)} · ${b.pages} صفحة</div>${progBadge(b)}${b.dupNote&&!deleting?'<div class="dupchip">نسخة من كتاب عندك</div>':''}
+      ${deleting?`<button class="donebtn" onclick="restoreBook('${b.id}',event)">رجّعه للرف</button>`
+                :`<button class="donebtn" onclick="toggleDone('${b.id}',event)">${isDone(b)?'رجّعه':'خلصته ✓'}</button>`}</div></a>`).join('')}
   </div>
-  ${list.length?'':'<div class="doneempty">'+(libFilter==='done'?'لسه ماعلّمتش كتاب «خلصته» — دوس «خلصته ✓» على أي كارت.':'مفيش نتايج للبحث ده.')+'</div>'}`;
+  ${list.length?'':'<div class="doneempty">'+(deleting?'مفيش كتب محذوفة.':(libFilter==='done'?'لسه ماعلّمتش كتاب «خلصته» — دوس «خلصته ✓» على أي كارت.':'مفيش نتايج للبحث ده.'))+'</div>'}`;
 }
 const GENRE_MERGE = {'تنمية ذاتية':'تطوير ذات','فكر ديني':'فكر','كتاب':'كتبك المرفوعة'};
 function genreOf(b){
@@ -650,6 +719,7 @@ function bookPage(id){
     <button class="btn" onclick="toggleLib('${b.id}',this)">${inLib?'في مكتبتك ✓':'أضف للمكتبة'}</button>
     <button class="btn${isDone(b)?' primary':''}" onclick="toggleDone('${b.id}')">${isDone(b)?'خلصته ✓ — دوس للتراجع':'علّم إنك خلصته'}</button>
     <button class="btn ghost" onclick="toast('التصنيف بيتفتح لما تضيف كتب تانية')">صنّفها بنفسي</button>
+    <button class="btn danger" onclick="askDelete('${b.id}')">احذف الكتاب</button>
   </div>
   ${copiesBlock(b)}`;
   window.scrollTo(0,0);
