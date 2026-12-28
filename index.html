@@ -36,6 +36,21 @@ header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,va
 .bmeta .a{color:var(--muted);font-size:12.5px;margin-top:2px}
 .pprog{color:var(--accent);font-size:12.5px;margin-top:5px;font-weight:700}
 .pprog:before{content:"◗ ";color:var(--gold)}
+/* «خلصته»: علامة على الكارت + زرار تراجع + فلتر */
+.bcard{position:relative}
+.bcard.done .cover{filter:grayscale(.5) brightness(.94)}
+.bcard.done .bmeta .t{color:var(--muted)}
+.dupchip{margin-top:6px;display:inline-block;background:#f6efe3;border:1px solid #e2d3b8;color:#8a6a34;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700}
+.copylist{display:flex;flex-direction:column;gap:8px}
+.copyrow{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
+.copyrow .btn{padding:5px 10px;font-size:12.5px}
+.donebadge{position:absolute;bottom:10px;left:10px;background:#2f6b46;color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.donebtn{margin-top:8px;width:100%;border:1px solid var(--line);background:#fff;border-radius:10px;padding:6px 8px;font:inherit;font-size:12.5px;font-weight:700;color:var(--accent);cursor:pointer}
+.bcard.done .donebtn{background:#eef5f0;border-color:#bcd8c6;color:#2f6b46}
+.donebar{display:flex;gap:8px;margin:0 0 12px}
+.fbtn{flex:1;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:9px 10px;font:inherit;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer}
+.fbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.doneempty{color:var(--muted);font-size:14px;padding:18px 4px}
 .add{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;border:1.5px dashed #d9c9ad;border-radius:var(--radius);color:var(--muted);min-height:210px;background:transparent}
 .addbar{display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px dashed #d9c9ad;border-radius:14px;color:var(--accent);background:var(--card);padding:11px 14px;margin:0 0 14px;font-weight:700;font-size:15px;cursor:pointer}
 .addbar .plus{font-size:24px;line-height:1}
@@ -158,6 +173,20 @@ function coverHTML(b){
 
 /* ---------------- ملفات الـPDF: بتتخزن على الجهاز في IndexedDB ---------------- */
 let MY = JSON.parse(localStorage.getItem('myBooks')||'[]');
+/* الكتب اللي خلصها — بتتحفظ على الجهاز وبتنزل مع النسخة الاحتياطية */
+let finished = JSON.parse(localStorage.getItem('finishedBooks')||'[]');
+let libFilter = localStorage.getItem('libFilter') || 'all';
+const isDone = b => !!b && finished.includes(b.id);
+function doneCount(){ return BOOKS.filter(isDone).length; }
+function toggleDone(id, ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  const was = finished.includes(id);
+  finished = was ? finished.filter(x=>x!==id) : finished.concat([id]);
+  store('finishedBooks', finished);
+  toast(was ? 'شيلنا علامة «خلصته» — الكتاب رجع زي ما كان' : 'اتعلّم «خلصته» ✓');
+  route();
+}
+function setFilter(f){ libFilter = f; localStorage.setItem('libFilter', f); route(); }
 function idb(){
   return new Promise((res,rej)=>{
     const r = indexedDB.open('library',1);
@@ -222,7 +251,7 @@ async function addPdfFile(file, opts){
   mergeLibrary();
   $('#sub').textContent = countLabel(BOOKS.length);
   // لو الملف طابق كارت موجود، بنفتح الكارت الكامل (الملخص والاقتباسات) مش نسخة تانية
-  const merged = BOOKS.find(x=>x.pdfId===id);
+  const merged = BOOKS.find(x=>x.pdfId===id) || BOOKS.find(x=>(x.copies||[]).some(c=>c.id===id));
   if (opts.batch) return merged ? merged.id : id;
   if (merged) toast('اتضاف على كارت: ' + merged.title);
   else toast('اتضافت: ' + name);
@@ -287,6 +316,22 @@ function stemName(t){
     .replace(/[-_\s]+$/,'')
     .trim();
 }
+/* مفتاح العنوان: من غير كلمات زايدة (كتاب/نسخة/طبعة/PDF...) ولا أرقام */
+const NOISE_W = /^(كتاب|روايه|رواية|نسخه|نسخة|طبعه|طبعة|مجلد|الجزء|جزء|تحميل|كامل|كامله|كاملة|pdf|ebook|epub|doc|docx|zip|rar|ملف|نسختين|كتابا)$/;
+function normKey(t){
+  let s = normAr(stemName(t));
+  s = s.replace(/\b(?:pdf|ebook|epub|docx?|zip|rar)\b/g,' ');
+  const w = s.split(' ').filter(x=> x && !NOISE_W.test(x) && !/^\d+$/.test(x));
+  return w.join(' ');
+}
+/* رقم الجزء/المجلد لو مكتوب (٢ / الثاني / الثالث...) */
+const VOL_ORD = {'الاول':1,'الاولي':1,'واحد':1,'الثاني':2,'الثانيه':2,'اتنين':2,'الثالث':3,'الثالثه':3,'تلاته':3,'الرابع':4,'الرابعه':4,'الخامس':5,'الخامسه':5};
+function volOf(t){
+  const s = normAr(stemName(t));
+  const d = s.match(/\d+/); if(d) return String(+d[0]);
+  for(const w of s.split(' ')){ if(VOL_ORD[w]) return String(VOL_ORD[w]); }
+  return '';
+}
 function sim(a,b){
   if(!a||!b) return 0;
   if(a===b) return 1;
@@ -305,38 +350,86 @@ function cardKeys(c){
   (c.aliases||[]).forEach(a=>{ if(a) out.push(a); });
   return out;
 }
-function findCard(title){
-  const n=normAr(title), ns=normAr(stemName(title)); let best=null, bestScore=0;
+function findCard(title, meta){
+  meta = meta || {};
+  const n = normKey(title), nf = normAr(stemName(title));
+  const v = volOf(title);
+  const au = normAr(meta.author), pg = parseInt(meta.pages,10)||0;
+  let best=null, bestScore=0, bestSoft=false;
   (SERVER_BOOKS||[]).forEach(c=>{
-    const keys = cardKeys(c);
-    keys.forEach(k=>{
-      const kn = normAr(k), ks = normAr(stemName(k));
-      const sc = Math.max(
-        sim(n, kn), sim(ns, ks), sim(n, ks), sim(ns, kn),
-        sim(n, normAr(k+' '+c.author))*0.98,
-        sim(n, normAr(c.title+' '+c.author))*0.98);
-      if(sc>bestScore){ bestScore=sc; best=c; }
+    const cv = volOf(c.title);
+    const volClash = !!(v && cv && v!==cv);          // مجلد ٢ مش مجلد ٣
+    let sc = 0;
+    cardKeys(c).forEach(k=>{
+      const kk = normKey(k), kf = normAr(stemName(k));
+      sc = Math.max(sc,
+        sim(n, kk), sim(nf, kf), sim(nf, kk), sim(n, kf),
+        sim(n, normAr(k+' '+(c.author||'')))*0.98,
+        sim(n, normKey(k+' '+(c.author||'')))*0.98);
     });
-  });
-  return bestScore>=0.82 ? {card:best, score:bestScore} : null;
-}
-function mergeLibrary(){
-  const out=[]; const used=new Set();
-  (SERVER_BOOKS||[]).forEach(c=>out.push(Object.assign({},c)));
-  (MY||[]).forEach(m=>{
-    const hit=findCard(m.title);
-    if(hit && !used.has(hit.card.id)){
-      used.add(hit.card.id);
-      const idx=out.findIndex(x=>x.id===hit.card.id);
-      if(idx>=0){ out[idx]=Object.assign({},hit.card,{pdfId:m.id, mine:true, pages:m.pages||hit.card.pages}, m.coverImg?{coverImg:m.coverImg}:{}); }
-      else { out.push(Object.assign({},hit.card,{pdfId:m.id, mine:true})); }
-    } else {
-      out.push(Object.assign({},m,{title:stemName(m.title)||m.title,pdfId:m.id}));
+    if(volClash) sc = Math.min(sc, 0.55);
+    // إشارات تأكيد: المؤلف وعدد الصفحات
+    let confirm = 0;
+    const ca = normAr(c.author);
+    if(au && ca && au!=='—' && sim(au,ca)>=0.8) confirm++;
+    const cp = parseInt(c.pages,10)||0;
+    if(pg>2 && cp>2 && Math.abs(pg-cp) <= Math.max(3, Math.round(cp*0.04))) confirm++;
+    const soft = (sc>=0.62 && sc<0.82 && confirm>=1);  // تشابه متوسط + تأكيد = نفس الكتاب بس بثقة أقل
+    if(sc>=0.82 || soft){
+      if(sc>bestScore){ bestScore=sc; best=c; bestSoft=soft; }
     }
   });
+  return best ? {card:best, score:bestScore, soft:bestSoft} : null;
+}
+function mergeLibrary(){
+  const out=[], slot=new Map();
+  (SERVER_BOOKS||[]).forEach(c=>{ out.push(Object.assign({},c)); slot.set(c.id,{idx:out.length-1,copies:[]}); });
+  const orphans=[];
+  (MY||[]).forEach(m=>{
+    const hit=findCard(m.title, {author:m.author, pages:m.pages});
+    if(!hit){ orphans.push(m); return; }
+    const s=slot.get(hit.card.id), cur=out[s.idx];
+    let next=Object.assign({},cur);
+    if(!next.pdfId){
+      next.pdfId=m.id; next.mine=true; if((parseInt(m.pages,10)||0)>2) next.pages=m.pages;
+      if(m.coverImg && !cur.coverImg) next.coverImg=m.coverImg;
+    } else {
+      s.copies.push({id:m.id, title:stemName(m.title)||m.title, pages:m.pages||0});
+    }
+    if(hit.soft) next.dupNote=true;
+    if(s.copies.length){ next.copies=s.copies.slice(); next.dupNote=true; }
+    out[s.idx]=next;
+  });
+  // ملفات مالهاش كارت: المتشابه منها يبقى كارت واحد بدل كارتين
+  const loose=[];
+  orphans.forEach(m=>{
+    const n=normKey(m.title);
+    const twin=loose.find(x=>sim(n, normKey(x.title))>=0.85);
+    if(twin){
+      twin.copies=(twin.copies||[]).concat([{id:m.id, title:stemName(m.title)||m.title, pages:m.pages||0}]);
+      twin.dupNote=true;
+    } else {
+      const t0=stemName(m.title)||m.title;
+      loose.push(Object.assign({cover:coverFor(t0), genre:'كتبك المرفوعة', author:'—', pages:m.pages||1, quotes:[], summary:'', tags:[]}, m, {title:t0, pdfId:m.id}));
+    }
+  });
+  out.push(...loose);
   BOOKS = out;
 }
-
+/* كارت: «عندك نسخة تانية» + فتح الملفات الزيادة */
+function copiesBlock(b){
+  const cs=b.copies||[]; if(!cs.length) return '';
+  return `<div class="card"><h3>${cs.length===1?'عندك نسخة تانية من الكتاب ده':('عندك '+cs.length+' نسخ تانية من الكتاب ده')}</h3>
+    <div class="copylist">${cs.map(c=>`<div class="copyrow"><span>${esc(c.title)}${c.pages?' · '+c.pages+' صفحة':''}</span>
+      <button class="btn" onclick="openCopy('${c.id}')">افتح الملف</button></div>`).join('')}</div></div>`;
+}
+function openCopy(cid){
+  const rec=(MY||[]).find(x=>x.id===cid);
+  cur={id:cid, pdfId:cid, mine:true, title:rec?(stemName(rec.title)||rec.title):'ملفك',
+       author:(rec&&rec.author)||'—', pages:(rec&&rec.pages)||1, quotes:[], summary:'',
+       genre:'كتبك المرفوعة', edition:'ملفك'};
+  goPage(1);
+}
 async function boot(){
   SERVER_BOOKS = BUILTIN;
   try {
@@ -426,7 +519,7 @@ async function backupAll(){
     files.push({name:'books/'+m.id+'.pdf', data:u8});
     n++; bytes += u8.length;
   }
-  const meta = {version:1, at:new Date().toISOString(), books:MY, saved:saved, library:lib, prog:prog};
+  const meta = {version:2, at:new Date().toISOString(), books:MY, saved:saved, library:lib, prog:prog, finished:finished};
   files.unshift({name:'maktabti-backup.json', data:new TextEncoder().encode(JSON.stringify(meta))});
   const zip = zipStore(files);
   const pad = x=>String(x).padStart(2,'0'); const d=new Date();
@@ -475,21 +568,31 @@ async function restoreZip(file){
     if(Array.isArray(meta.saved)){ saved = Array.from(new Set([].concat(saved, meta.saved))); localStorage.setItem('savedQuotes', JSON.stringify(saved)); }
     if(Array.isArray(meta.library)){ lib = Array.from(new Set([].concat(lib, meta.library))); localStorage.setItem('library', JSON.stringify(lib)); }
     if(meta.prog && typeof meta.prog==='object'){ prog = Object.assign({}, meta.prog, prog); localStorage.setItem('readingProgress', JSON.stringify(prog)); }
+    if(Array.isArray(meta.finished)){ finished = Array.from(new Set([].concat(finished, meta.finished))); localStorage.setItem('finishedBooks', JSON.stringify(finished)); }
   }
   mergeLibrary(); route();
   toast(added ? ('اترجعت '+added+' ملف') : 'مفيش ملفات في النسخة');
 }
 function home(){
   const q = ($('#q').value||'').trim();
-  const list = BOOKS.filter(b=>!q || b.title.includes(q) || b.author.includes(q));
+  let list = BOOKS.filter(b=>!q || b.title.includes(q) || b.author.includes(q));
+  if(libFilter==='done') list = list.filter(isDone);
+  const nDone = doneCount();
   $('#view').innerHTML = `<label class="addbar" id="addbar" for="pdfpick"><span class="plus">+</span><span class="t">أضف كتب (PDF)<i>ممكن تختار أكتر من ملف مرة واحدة</i></span></label>
   <input id="pdfpick" type="file" accept="application/pdf,.pdf" multiple style="display:none">
   <div class="bkbar"><button class="btn ghost" onclick="backupAll()">نسخة احتياطية</button><button class="btn ghost" onclick="document.getElementById('ziprestore').click()">استعادة</button></div>
   <input id="ziprestore" type="file" accept=".zip,application/zip" style="display:none">
+  <div class="donebar">
+    <button class="fbtn${libFilter==='all'?' on':''}" onclick="setFilter('all')">كل الكتب (${BOOKS.length})</button>
+    <button class="fbtn${libFilter==='done'?' on':''}" onclick="setFilter('done')">اللي خلصته (${nDone})</button>
+  </div>
   <div class="grid">
-    ${list.map(b=>`<a class="bcard" href="#/book/${b.id}">${coverHTML(b)}
-      <div class="bmeta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)} · ${b.pages} صفحة</div>${progBadge(b)}</div></a>`).join('')}
-  </div>`;
+    ${list.map(b=>`<a class="bcard${isDone(b)?' done':''}" href="#/book/${b.id}">${coverHTML(b)}
+      ${isDone(b)?'<div class="donebadge">✓ خلصته</div>':''}
+      <div class="bmeta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)} · ${b.pages} صفحة</div>${progBadge(b)}${b.dupNote?'<div class="dupchip">نسخة من كتاب عندك</div>':''}
+      <button class="donebtn" onclick="toggleDone('${b.id}',event)">${isDone(b)?'رجّعه':'خلصته ✓'}</button></div></a>`).join('')}
+  </div>
+  ${list.length?'':'<div class="doneempty">'+(libFilter==='done'?'لسه ماعلّمتش كتاب «خلصته» — دوس «خلصته ✓» على أي كارت.':'مفيش نتايج للبحث ده.')+'</div>'}`;
 }
 const GENRE_MERGE = {'تنمية ذاتية':'تطوير ذات','فكر ديني':'فكر','كتاب':'كتبك المرفوعة'};
 function genreOf(b){
@@ -545,8 +648,10 @@ function bookPage(id){
   <div class="actions">
     <button class="btn primary" onclick="goPage(${progOf(b)||1})">${resumeLabel(b)}</button>
     <button class="btn" onclick="toggleLib('${b.id}',this)">${inLib?'في مكتبتك ✓':'أضف للمكتبة'}</button>
+    <button class="btn${isDone(b)?' primary':''}" onclick="toggleDone('${b.id}')">${isDone(b)?'خلصته ✓ — دوس للتراجع':'علّم إنك خلصته'}</button>
     <button class="btn ghost" onclick="toast('التصنيف بيتفتح لما تضيف كتب تانية')">صنّفها بنفسي</button>
-  </div>`;
+  </div>
+  ${copiesBlock(b)}`;
   window.scrollTo(0,0);
 }
 function toggleLib(id,btn){ lib = lib.includes(id)? lib.filter(x=>x!==id) : lib.concat([id]); store('library',lib);
