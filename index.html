@@ -765,11 +765,14 @@ async function goPage(p){
     const src = 'pages/' + b.id + '/' + p + '.jpg';
     $('#rtext').innerHTML = '<img src="'+src+'" alt="صفحة '+p+'" style="width:100%;border-radius:10px;box-shadow:0 6px 18px rgba(40,28,16,.12)" onerror="this.parentNode.innerHTML=\'<div class=&quot;empty&quot;>صورة الصفحة دي لسه مش موجودة.</div>\'">';
   } else {
-    $('#rtext').innerHTML = '<div class="empty">صفحات الكتاب هتظهر هنا أول ما ملف الـPDF يوصل.<br>هتلاقيها صور صفحات زي الكتاب بالظبط، وتقلّب بالزرار اللي تحت.</div>';
+    $('#rtext').innerHTML = '<div class="empty">الملف مش على جهازك لسه.<br>الكارت فيه الملخص والاقتباسات، وصفحات الكتاب بتفتح بعد ما تضيف ملف الـPDF بتاعه من جهازك.'+
+      '<div style="margin-top:12px"><button class="btn primary" onclick="pickPdfForBook()">ضيف ملف الكتاب من جهازك</button></div></div>';
   }
   body.scrollTop = 0;
 }
 function closeReader(){ $('#reader').classList.remove('on'); }
+function pickPdfForBook(){ closeReader(); if(location.hash!=='#/') location.hash='#/';
+  setTimeout(()=>{ const el=document.getElementById('pdfpick'); if(el){ el.click(); toast('اختار ملف الـPDF بتاع الكتاب من جهازك'); } },300); }
 function stepPage(d){ const b=cur||BOOKS[0]; const p=Math.max(1,Math.min(b.pages,curPage+d)); goPage(p); }
 function jumpPrompt(){ const v=prompt('رقم الصفحة؟'); const n=parseInt(v,10); if(n) goPage(Math.max(1,Math.min((cur||BOOKS[0]).pages,n))); }
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
